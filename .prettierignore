@@ -1,0 +1,12 @@
+node_modules
+dist
+build
+out
+coverage
+*.min.js
+package-lock.json
+
+
+*.env
+.env
+.env.*
