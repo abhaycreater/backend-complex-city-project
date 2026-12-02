@@ -46,11 +46,18 @@ const userSchema = new mongoose.Schema({
     timestamps: true
 })
 
-userSchema.pre("save", async function(next){
-    if(!this.isModified('password')) return next();
 
-    this.password = await bcrypt.hash(this.password , 10)
+userSchema.pre("save", async function () {
+
+    // Check whether password is modified
+    if (!this.isModified("password")) {
+        return;
+    }
+
+    // Hash password
+    this.password = await bcrypt.hash(this.password, 10);
 });
+
 
 userSchema.methods.toComparePassword = async function (password){
     return await bcrypt.compare(password , this.password)
@@ -66,11 +73,11 @@ userSchema.methods.generateAccessToken = async function(){
         expiresIn: process.env.ACCESS_TOKEN_EXPIRY
     })
 }
-userSchema.methods.generateRefreshToken =async function(){
+userSchema.methods.generateRefreshToken = async function(){
     return await jwt.sign({
         _id : this._id
-    },process.env.ACCESS_TOKEN_SECRET,{
-        expiresIn: process.env.ACCESS_TOKEN_EXPIRY
+    },process.env.REFRESH_TOKEN_SECRET,{
+        expiresIn: process.env.REFRESH_TOKEN_EXPIRY
     })
 }
 

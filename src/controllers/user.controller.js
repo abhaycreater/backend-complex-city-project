@@ -78,8 +78,108 @@ const registerUser = asyncHandler(async (req, res) => {
 
     // STEP 11: Send successful response to client
     return res.status(201).json(
-        apiResponse(201, user, "User registered successfully.")
+        new apiResponse(201, user, "User registered successfully.")
     );
 });
 
-export default registerUser;
+
+
+const generateAccessAndRefreshToken = async (userId) => {
+    try {
+        // Find user from MongoDB
+        const user = await User.findById(userId);
+
+        if (!user) {
+            throw new apiError(404, "User not found");
+        }
+
+        // Generate both tokens
+        const accessToken = await user.generateAccessToken();
+        const refreshToken = await user.generateRefreshToken();
+
+        // Save refresh token in database
+        user.refreshToken = refreshToken;
+
+        await user.save({ validateBeforeSave: false });
+
+        return { accessToken, refreshToken };
+
+    } catch (error) {
+        // Show original error in terminal
+        console.error("TOKEN GENERATION ERROR:", error);
+
+        throw new apiError(
+            500,
+            "Internal error while generating access and refresh token"
+        );
+    }
+};
+
+const loginUser = asyncHandler(async (req , res)=>{
+    const {userName , email , password} = req.body;
+
+    if(!userName && !email){
+       throw new apiError(404 , "userName or email is required ") 
+    }
+
+    const user = await User.findOne({
+        $or:[{userName} , {email}]
+    })
+
+    if(!user){
+        throw new apiError(404 , "user Not Found")
+    }
+
+    const passwordValied = await user.toComparePassword(password);
+
+    if(!passwordValied){
+        throw new apiError(401 , "Invalied user credentials")
+    }
+
+    const {accessToken , refreshToken} = await generateAccessAndRefreshToken(user._id)
+
+    const logUser = await User.findById(user._id).select("-password -refreshToken") 
+
+    const option = {
+        httpOnly: true,
+        secure: true
+    }
+
+    return res
+    .status(200)
+    .cookie("accessToken" , accessToken , option)
+    .cookie("refreshToken" , refreshToken , option)
+    .json(
+        new apiResponse(
+            200,
+            {
+                user: logUser , accessToken , refreshToken
+            },
+            "User Login Successfully"
+        )
+    )
+})
+
+const logoutUser = asyncHandler(async (req, res)=>{
+    await User.findByIdAndUpdate(
+        req.user._id,{
+            $set:{
+                refreshToken: undefined
+            }
+        },
+        {
+            new: true
+        }
+    )
+
+    const option = {
+        httpOnly: true,
+        secure: true
+    }
+    return res.status(200)
+    .clearCookie("accessToken" , option)
+    .clearCookie("refreshToken" , option)
+    .json(new apiResponse(200 , "user logged Out"))
+})
+
+export {registerUser, loginUser , logoutUser}
