@@ -4,6 +4,39 @@ import asyncHandler from "../utils/asyncHandler.js";
 import { User } from "../models/user.models.js";
 import { uploadOnCloudinary } from "../utils/cloudinary.js";
 import { apiResponse } from "../utils/apiResponse.js";
+import jwt from 'jsonwebtoken'
+
+const generateAccessAndRefreshToken = async (userId) => {
+    try {
+        // Find user from MongoDB
+        const user = await User.findById(userId);
+
+        if (!user) {
+            throw new apiError(404, "User not found");
+        }
+
+        // Generate both tokens
+        const accessToken = await user.generateAccessToken();
+        const refreshToken = await user.generateRefreshToken();
+
+        // Save refresh token in database
+        user.refreshToken = refreshToken;
+
+        await user.save({ validateBeforeSave: false });
+
+        return { accessToken, refreshToken };
+
+    } catch (error) {
+        // Show original error in terminal
+        console.error("TOKEN GENERATION ERROR:", error);
+
+        throw new apiError(
+            500,
+            "Internal error while generating access and refresh token"
+        );
+    }
+};
+
 
 // Register User Controller
 const registerUser = asyncHandler(async (req, res) => {
@@ -82,39 +115,6 @@ const registerUser = asyncHandler(async (req, res) => {
     );
 });
 
-
-
-const generateAccessAndRefreshToken = async (userId) => {
-    try {
-        // Find user from MongoDB
-        const user = await User.findById(userId);
-
-        if (!user) {
-            throw new apiError(404, "User not found");
-        }
-
-        // Generate both tokens
-        const accessToken = await user.generateAccessToken();
-        const refreshToken = await user.generateRefreshToken();
-
-        // Save refresh token in database
-        user.refreshToken = refreshToken;
-
-        await user.save({ validateBeforeSave: false });
-
-        return { accessToken, refreshToken };
-
-    } catch (error) {
-        // Show original error in terminal
-        console.error("TOKEN GENERATION ERROR:", error);
-
-        throw new apiError(
-            500,
-            "Internal error while generating access and refresh token"
-        );
-    }
-};
-
 const loginUser = asyncHandler(async (req , res)=>{
     const {userName , email , password} = req.body;
 
@@ -182,4 +182,57 @@ const logoutUser = asyncHandler(async (req, res)=>{
     .json(new apiResponse(200 , "user logged Out"))
 })
 
-export {registerUser, loginUser , logoutUser}
+const  accessRefreshToken = asyncHandler(async (req, res)=>{
+    const incomingRefreshToken = req.cookies?.refreshToken || req.body?.refreshToken;
+
+    if(!incomingRefreshToken){
+        throw new apiError(401 , "Unauthorized request")
+    }
+
+    try {
+        const decodeToken = jwt.verify(
+            incomingRefreshToken,
+            process.env.REFRESH_TOKEN_SECRET
+        )
+
+        if(!decodeToken){
+            throw new apiError(401 , "Invalied refresh token")
+        }
+
+        const user  = User.findById(decodeToken?._id);
+
+        if(!user){
+            throw new apiError(401 , "Invalied refresh token for user")
+        }
+
+        if(incomingRefreshToken !== user?.refreshToken){
+            throw new apiError(400 , "Refresh token will be expired")
+        }
+
+        const option ={
+            httpOnly: true,
+            secure: true
+        };
+
+        const {accessToken , newRefreshToken} = generateAccessAndRefreshToken(user?._id)
+
+        return res.status(200)
+        .cookie("accessToken" , accessToken , option)
+        .cookie("refreshToken" , newRefreshToken , option)
+        .json(
+            new apiResponse(
+                200,
+                {accessToken , refreshToken: newRefreshToken},
+                "Access token refreshed"
+            )
+        )
+    } catch (error) {
+        if (error instanceof apiError) {
+                    throw error;
+            }
+        
+        throw new apiError(401, "Invalid refresh token");
+    }
+})
+
+export {registerUser, loginUser , logoutUser, accessRefreshToken}
