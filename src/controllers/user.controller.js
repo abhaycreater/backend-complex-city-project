@@ -5,6 +5,7 @@ import { User } from "../models/user.models.js";
 import { uploadOnCloudinary } from "../utils/cloudinary.js";
 import { apiResponse } from "../utils/apiResponse.js";
 import jwt from 'jsonwebtoken'
+import mongoose from "mongoose";
 
 const generateAccessAndRefreshToken = async (userId) => {
     try {
@@ -199,7 +200,7 @@ const  accessRefreshToken = asyncHandler(async (req, res)=>{
             throw new apiError(401 , "Invalied refresh token")
         }
 
-        const user  = User.findById(decodeToken?._id);
+        const user  = await  User.findById(decodeToken?._id);
 
         if(!user){
             throw new apiError(401 , "Invalied refresh token for user")
@@ -235,4 +236,223 @@ const  accessRefreshToken = asyncHandler(async (req, res)=>{
     }
 })
 
-export {registerUser, loginUser , logoutUser, accessRefreshToken}
+const generatenewPassword = asyncHandler(async(req, res)=>{
+    const {oldPassword , newPassword} = req.body
+
+    const user = await  User.findById(req.user?._id)
+
+    if(!user){
+        throw new apiError(400 , "Invalied User")
+    }
+
+    const getCurrentpassword = await user.toComparePassword(oldPassword);
+
+    if(!getCurrentpassword){
+        throw new apiError(400 , "Invalied old password ")
+    }
+
+    user.password = newPassword;
+    await user.save({validateBeforeSave: false})
+
+    return res.status(200)
+    .json(new apiResponse(200 , {} , "Password Changed"))
+})
+
+const getCurrentUser = asyncHandler(async (req, res)=>{
+    return res.status(200)
+    .json(new apiResponse(200 , req.user , "User fetched successfully"))
+})
+
+const updateAccountDetails = asyncHandler(async (req, res)=>{
+    const {fullName , userName , email} = req.body;
+
+    if(!fullName || !email || !userName){
+        throw new apiError(400 , "All fileds are required")
+    }
+
+    const user = await User.findByIdAndUpdate(
+        req.user?._id,
+        {
+            $set:{
+                fullName,
+                email,
+                userName
+            }
+        },
+        {new: true}
+    ).select("-password")
+
+    return res.status(200)
+    .json(new apiResponse(200 , user , "Account details Updated successfully"))
+})
+
+const updateUserAvatar = asyncHandler(async(req, res)=>{
+    const avatarLoaclPath = req.file?.path
+
+    if(!avatarLoaclPath){
+        throw new apiError(400 , "Avatar file is missing")
+    }
+
+    const avatar = await uploadOnCloudinary(avatarLoaclPath)
+
+    if(!avatar.url){
+        throw new apiError(400 , "Error while sending the avatar file in cloudinary")
+    }
+
+    const avatarUserUrl = await User.findByIdAndUpdate(req.user?._id,
+        {
+            $set:{
+                avatar: avatar.url
+            }
+        },
+        {new:true}
+    )
+
+    return res.status(200)
+    .json(new apiResponse(200 , avatarUserUrl ,"avatar updated successfully" ))
+})
+
+const updateUserCoverImage = asyncHandler(async(req, res)=>{
+    const coverImageLoaclPath = req.file?.path
+
+    if(!coverImageLoaclPath){
+        throw new apiError(400 , "Cover Image  file is missing")
+    }
+
+    const coverImage = await uploadOnCloudinary(coverImageLoaclPath)
+
+    if(!coverImage.url){
+        throw new apiError(400 , "Error while sending the coverImage file in cloudinary")
+    }
+
+    const coverImageUserUrl = await User.findByIdAndUpdate(req.user?._id,
+        {
+            $set:{
+                coverImage: coverImage.url
+            }
+        },
+        {new:true}
+    )
+
+    return res.status(200)
+    .json(new apiResponse(200 , coverImageUserUrl ,"Cover Image updated successfully" ))
+})
+
+const getuserChannelProfile = asyncHandler(async (req, res)=>{
+    const {userName} = req.params;
+
+    if(!userName?.trim()){
+        throw new apiError(400 , "username is missing")
+    }
+
+    const channel = await User.aggregate([
+        {
+            $match: {
+                userName : userName?.toLowerCase()
+            }
+        },
+        {
+            $lookup:{
+                from: "subscriptions",
+                localField:"_id",
+                foreignField:"channel",
+                as: "subscribers"
+            }
+        },
+        {
+            $lookup:{
+                from:"subscriptions",
+                localField:"_id",
+                foreignField:"subscriber",
+                as: "subscribedTo"
+            }
+        },
+        {
+            $addFields:{
+                subscribedCount :{
+                    $size: "$subscribers"
+                },
+
+                channelSubscribedToCount:{
+                    $size: "$subscribedTo"
+                },
+
+                isSubscribed:{
+                    $cond:{
+                        if:{$in : [req.user?._id , "subscribers.subscriber"]},
+                        than: true,
+                        else: false 
+                    }
+                }
+            }
+        },
+        {
+            $project:{
+                fullName: 1,
+                userName: 1,
+                subscribedCount: 1,
+                channelSubscribedToCount: 1,
+                isSubscribed: 1,
+                avatar: 1,
+                coverImage: 1,
+                email: 1
+            }
+        }
+    ])
+
+    if(!channel?.lenght){
+        throw new apiError(404 , "channel does not exiest ")
+    }
+
+    return res.status(200)
+    .json(new apiResponse(200 , channel[0] , "Channel Dtat fetched successfully "))
+})
+
+const getUserWatchHistory = asyncHandler(async (req, res)=>{
+    const user = await User.aggregate([
+        {
+            $match:{
+                _id: new mongoose.Types.ObjectId(req.user?._id)
+            }
+        },
+        {
+            $lookup:{
+                from:"videos",
+                localField:"watchHistory",
+                foreignField:"_id",
+                as: "watchHistory",
+                pipeline:[
+                    {
+                        $lookup:{
+                            from:"users",
+                            localField: "owner",
+                            foreignField:"_id",
+                            as:"owner",
+                            pipeline:[
+                                {
+                                    $project:{
+                                       fullName:1,
+                                       username: 1,
+                                        avatar:1
+                                    }
+                                }
+                            ]
+                        }
+                    },
+                    {
+                        $addFields:{
+                            owner: {
+                                $first: "$owner"
+                            }
+                        }
+                    }
+                ]
+            }
+        }
+    ])
+
+    return res.status(200)
+    .json(new apiResponse(200 , user[0].watchHistory , "watch history fetched successfully."))
+})
+
+export {registerUser, loginUser , logoutUser, accessRefreshToken , generatenewPassword, getCurrentUser, updateAccountDetails , updateUserAvatar,updateUserCoverImage,getuserChannelProfile ,getUserWatchHistory}
