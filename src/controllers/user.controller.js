@@ -339,16 +339,16 @@ const updateUserCoverImage = asyncHandler(async(req, res)=>{
 })
 
 const getuserChannelProfile = asyncHandler(async (req, res)=>{
-    const {userName} = req.params;
+    const {username} = req.params;
 
-    if(!userName?.trim()){
+    if(!username?.trim()){
         throw new apiError(400 , "username is missing")
     }
 
     const channel = await User.aggregate([
         {
             $match: {
-                userName : userName?.toLowerCase()
+                userName : username?.toLowerCase()
             }
         },
         {
@@ -455,4 +455,16 @@ const getUserWatchHistory = asyncHandler(async (req, res)=>{
     .json(new apiResponse(200 , user[0].watchHistory , "watch history fetched successfully."))
 })
 
-export {registerUser, loginUser , logoutUser, accessRefreshToken , generatenewPassword, getCurrentUser, updateAccountDetails , updateUserAvatar,updateUserCoverImage,getuserChannelProfile ,getUserWatchHistory}
+export {
+    registerUser, 
+    loginUser , 
+    logoutUser, 
+    accessRefreshToken , 
+    generatenewPassword, 
+    getCurrentUser, 
+    updateAccountDetails , 
+    updateUserAvatar,
+    updateUserCoverImage,
+    getuserChannelProfile ,
+    getUserWatchHistory
+}
